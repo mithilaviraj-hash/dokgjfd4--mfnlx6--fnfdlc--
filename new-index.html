@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Archery Arithmetic Game – Balloons (Upgraded + Reflect + Leaderboard)</title>
+  <style>
+    :root{ --ui-shadow: 0 8px 24px rgba(0,0,0,.25); }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Comic Sans MS", sans-serif; background: #0b1220; }
+    #gameCanvas { display: block; touch-action: none; background: transparent; }
+    .ui { position: absolute; top: 10px; left: 10px; color: #fff; font-size: 18px; z-index: 10; text-shadow: 1px 1px 3px rgba(0,0,0,.8); padding: 8px 12px; background: rgba(0,0,0,.35); border-radius: 10px; backdrop-filter: blur(3px); box-shadow: var(--ui-shadow); transition: transform .2s ease; }
+    .ui.bump { transform: scale(1.03); }
+    #questionDisplay {
+      position: absolute; bottom: 10px; width: 100%; text-align: center;
+      font-size: clamp(22px, 3.6vw, 34px); color: #fff;
+      text-shadow: 0 0 12px rgba(0,0,0,.85), 0 0 24px rgba(0,0,0,.55);
+      z-index: 10; padding: 12px 14px;
+      background: linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,0));
+      animation: qGlow 2.2s ease-in-out infinite;
+      font-weight: 800;
+    }
+    @keyframes qGlow {
+      0%,100% { text-shadow: 0 0 10px rgba(255,255,255,.25), 0 0 28px rgba(0,180,255,.25), 0 0 36px rgba(0,180,255,.12); }
+      50% { text-shadow: 0 0 16px rgba(255,255,255,.4), 0 0 38px rgba(0,200,255,.35), 0 0 54px rgba(0,200,255,.22); }
+    }
+    #progressBarContainer { position: absolute; top: 0; right: 0; width: 18px; height: 100%; background: rgba(255,255,255,.25); z-index: 9; }
+    #progressBar { width: 100%; height: 100%; background: linear-gradient(180deg, #21c064, #0e7c3c); transform-origin: top; transition: transform .12s linear; }
+    .panel { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; display: none; flex-direction: column; align-items: center; gap: 12px; background: rgba(255,255,255,.95); padding: 22px; border-radius: 16px; box-shadow: var(--ui-shadow); min-width: min(92vw, 560px); }
+    .panel.show { display: flex; }
+    .panel h2 { margin: 4px 0 8px; font-weight: 800; }
+    .panel .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .btn { cursor: pointer; border: none; border-radius: 12px; padding: 10px 16px; font-size: 18px; background: #4CAF50; color: #fff; box-shadow: var(--ui-shadow); transition: transform .08s ease, filter .2s ease, background .2s ease; }
+    .btn:hover { filter: brightness(1.05); }
+    .btn:active { transform: translateY(1px) scale(.98); }
+    .btn.secondary { background: #3b82f6; }
+    .btn.ghost { background: #6b7280; }
+    #loadingScreen { position: fixed; inset: 0; background: url('https://cdn.pixabay.com/photo/2017/08/30/07/52/background-2695569_1280.jpg') center/cover no-repeat; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-shadow: 2px 2px 5px rgba(0,0,0,.8); gap: 14px; }
+    #loadingScreen h1 { font-size: clamp(32px, 6vw, 56px); margin: 0 16px 6px; }
+    #loadingProgress { width: min(560px, 80vw); height: 18px; background: rgba(255,255,255,.7); border-radius: 10px; overflow: hidden; }
+    #loadingProgressBar { width: 0%; height: 100%; background: #4CAF50; transition: width .25s; }
+    #hint { position: absolute; top: 10px; right: 112px; color: #ffffffcc; font-size: 14px; z-index: 10; }
+    #orientationWarning { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.85); color: #fff; z-index: 200; font-size: 22px; text-align: center; padding: 20px; }
+    #musicToggle, #pauseToggle, #viewBoardBtn {
+      position: absolute; top: 10px; background: rgba(0,0,0,.5);
+      border-radius: 10px; padding: 6px 10px; cursor: pointer; color: #fff; font-size: 14px; z-index: 11; user-select: none;
+    }
+    #musicToggle { right: 60px; }
+    #pauseToggle { right: 18px; }
+    #viewBoardBtn { right: 106px; top: 46px; }
+    #leaderboard { font-size: 14px; text-align: left; width: 100%; }
+    #leaderboard ol { margin: 8px 0 0; padding-left: 22px; }
+    #leaderboard h3 { margin: 6px 0 2px; }
+
+    /* Pause overlay */
+    #pausedOverlay {
+      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(0,0,0,.55); z-index: 50; color: #fff; text-align: center;
+      font-size: clamp(26px, 4vw, 40px); font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.6);
+    }
+    #pausedOverlay.show { display: flex; }
+    #pausedOverlay .inner {
+      background: rgba(0,0,0,.45); padding: 20px 28px; border-radius: 16px; box-shadow: var(--ui-shadow);
+    }
+
+    /* Name prompt */
+    #namePrompt .desc { font-size: 14px; margin-top: -6px; color: #111827; opacity: .85; }
+    #namePrompt input {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #c7c7c7; font-size: 16px;
+      outline: none; box-shadow: inset 0 1px 2px rgba(0,0,0,.08);
+    }
+
+    /* Full Leaderboard Modal */
+    #boardModal .boardwrap { width: min(92vw, 640px); max-height: 70vh; overflow: auto; background: #fff; padding: 14px; border-radius: 14px; box-shadow: var(--ui-shadow); }
+    #boardModal table { width: 100%; border-collapse: collapse; }
+    #boardModal th, #boardModal td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 15px; }
+    #boardModal th { text-align: left; background: #f9fafb; position: sticky; top: 0; }
+    #boardModal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 60; color: #111; }
+    #boardModal.show { display: flex; }
+  </style>
+</head>
+<body>
+  <div id="loadingScreen">
+    <h1>ARCHERY MATHS</h1>
+    <div id="loadingProgress"><div id="loadingProgressBar"></div></div>
+    <button id="startButton" class="btn" style="margin-top:10px">Start</button>
+  </div>
+
+  <div class="ui" id="scoreBoard">Score : 0 | Lives : 5 | Arrow: ∞ |  High : 0</div>
+  <div id="musicToggle" title="Toggle music">🔊</div>
+  <div id="pauseToggle" title="Pause/Resume">⏸️</div>
+  <div id="viewBoardBtn" title="View leaderboard">🏅</div>
+  <div id="hint">Drag from the bow to aim → release to shoot</div>
+  <div id="questionDisplay">Solve: 2 + 3 = ?</div>
+  <div id="progressBarContainer"><div id="progressBar"></div></div>
+
+  <div class="panel" id="levelSelect">
+    <h2>Select Difficulty Level</h2>
+    <div class="row">
+      <button class="btn" data-level="1">Level 1 <p class="desc">1 to 5 </p><p class="desc">+ Only </p></button>
+      <button class="btn" data-level="2">Level 2<p class="desc">1 to 5 </p><p class="desc">+ , - </p></button>
+      <button class="btn" data-level="3">Level 3<p class="desc">1 to 5 </p><p class="desc">+ , - , x</p></button>
+      <button class="btn" data-level="4">Level 4<p class="desc">1 to 10 </p><p class="desc">+ , - , x</p></button>
+      <button class="btn" data-level="5">Level 5<p class="desc">1 to 12 </p><p class="desc">ALL</p></button>
+    </div>
+    <div class="row">
+      <button class="btn ghost" id="openBoardFromLevels">View Leaderboard</button>
+    </div>
+  </div>
+
+  <div class="panel" id="restartScreen">
+    <h2>Game Over</h2>
+    <p>Your Score: <span id="finalScore">0</span></p>
+    <div id="leaderboard"></div>
+    <div class="row">
+      <button class="btn" id="btnRestart">Restart</button>
+      <button class="btn secondary" id="btnLevels">Change Level</button>
+      <button class="btn ghost" id="openBoardFromOver">Full Leaderboard</button>
+    </div>
+  </div>
+
+  <!-- Name Prompt (shown only if player qualifies for Top 10) -->
+  <div class="panel" id="namePrompt">
+    <h2>New High Score! 🎉</h2>
+    <div class="desc">You made the Top 10 leaderboard. Enter your name:</div>
+    <input id="playerNameInput" type="text" maxlength="24" placeholder="Your name (e.g., Alex)" />
+    <div class="row">
+      <button class="btn" id="saveNameBtn">Save</button>
+      <button class="btn ghost" id="skipNameBtn">Skip</button>
+    </div>
+  </div>
+
+  <!-- Full Leaderboard Modal -->
+  <div id="boardModal">
+    <div class="boardwrap">
+      <h2 style="margin: 6px 0 8px;">🏆 Leaderboard (Top 10)</h2>
+      <table>
+        <thead><tr><th style="width:64px;">Rank</th><th>Name</th><th style="width:110px;">Score</th><th style="width:180px;">Date</th></tr></thead>
+        <tbody id="boardTableBody"></tbody>
+      </table>
+      <div class="row" style="margin-top:10px; justify-content: flex-end;">
+        <button class="btn" id="closeBoardBtn">Close</button>
+        <button class="btn ghost" id="resetBoardBtn" title="Clear all scores on this device">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pausedOverlay"><div class="inner">Paused<br/><span style="font-size:.65em;opacity:.0">Press P or ▶ to resume</span></div></div>
+  <div id="orientationWarning">Please rotate your device to <b>landscape</b> to play.</div>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <audio id="hitSound" src="https://cdn.pixabay.com/download/audio/2022/03/15/audio_73e8e1e1e2.mp3?filename=success-1-6297.mp3"></audio>
+  <audio id="missSound" src="https://cdn.pixabay.com/download/audio/2022/03/15/audio_241b813a79.mp3?filename=error-1-10847.mp3"></audio>
+  <audio id="ricochetSound" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_2c83c7b5f3.mp3?filename=whoosh-6316.mp3"></audio>
+  <audio id="shootSound" src="https://cdn.pixabay.com/download/audio/2022/03/15/audio_923a48eb2c.mp3?filename=quick-jump-1-6462.mp3"></audio>
+  <audio id="bgMusic" src="https://cdn.pixabay.com/download/audio/2023/03/09/audio_93cb0f64bb.mp3?filename=arcade-fantasy-game-loop-141064.mp3" loop></audio>
+
+  <script>
+  ;(function(){
+    const W = () => window.innerWidth;
+    const H = () => window.innerHeight;
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resize(){ canvas.width = W(); canvas.height = H(); checkOrientation(); }
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize); resize();
+
+    // ===== Game State =====
+    let level = 1, score = 0, lives = 5, arrowsLeft = Infinity;
+    let high = +localStorage.getItem('archery_maths_high') || 0;
+
+    // New: persistent full leaderboard (Top 10) with names
+    const LB_KEY = 'archery_maths_full_leaderboard_v1';
+    const MAX_LB = 10;
+
+    function loadFullLeaderboard(){
+      try { return JSON.parse(localStorage.getItem(LB_KEY) || '[]'); }
+      catch { return []; }
+    }
+    function saveFullLeaderboard(data){
+      localStorage.setItem(LB_KEY, JSON.stringify(data));
+    }
+    let fullLeaderboard = loadFullLeaderboard(); // [{name, score, at}]
+
+    const uiScore = document.getElementById('scoreBoard');
+    const uiQuestion = document.getElementById('questionDisplay');
+    const levelPanel = document.getElementById('levelSelect');
+    const restartPanel = document.getElementById('restartScreen');
+    const finalScoreEl = document.getElementById('finalScore');
+    const leaderboardEl = document.getElementById('leaderboard');
+    const progressBarEl = document.getElementById('progressBar');
+    const hitSound = document.getElementById('hitSound');
+    const missSound = document.getElementById('missSound');
+    const ricochetSound = document.getElementById('ricochetSound');
+    const shootSound = document.getElementById('shootSound');
+    const bgMusic = document.getElementById('bgMusic');
+    const musicToggle = document.getElementById('musicToggle');
+    const pauseToggle = document.getElementById('pauseToggle');
+    const pausedOverlay = document.getElementById('pausedOverlay');
+    const viewBoardBtn = document.getElementById('viewBoardBtn');
+    const boardModal = document.getElementById('boardModal');
+    const boardTableBody = document.getElementById('boardTableBody');
+
+    // Name prompt nodes
+    const namePrompt = document.getElementById('namePrompt');
+    const playerNameInput = document.getElementById('playerNameInput');
+    const saveNameBtn = document.getElementById('saveNameBtn');
+    const skipNameBtn = document.getElementById('skipNameBtn');
+
+    // Difficulty scaling
+    const levelTimers = {1:20000,2:17000,3:14000,4:11000,5:8000};
+    const arrowsPerLevel = {1:8,2:7,3:6,4:6,5:5};
+    let roundTime = levelTimers[level];
+    let roundStart = performance.now();
+    let roundActive = false;
+
+    const world = { arrows: [], targets: [], particles: [], state: 'menu', roundCount: 0 };
+    const balloonColors = ['#ff6384','#36a2eb','#ffce56','#4bc0c0','#9966ff','#ffa600','#00d4ff','#b5ff7d'];
+
+    function clamp(v,min,max){ return Math.max(min, Math.min(max,v)); }
+    function dist(ax,ay,bx,by){ const dx=ax-bx, dy=ay-by; return Math.hypot(dx,dy); }
+    function lerp(a,b,t){ return a+(b-a)*t; }
+
+    // ===== Bow =====
+    const bow = {
+      x: () => Math.round(W()*0.09),
+      y: () => Math.round(H()*0.6),
+      radius: () => Math.max(60, Math.min(110, Math.floor(Math.min(W(),H())*0.11))),
+      pulling:false, pullStart:{x:0,y:0}, pullPos:{x:0,y:0}, _smoothed:{x:0,y:0}
+    };
+
+    let currentQ = { text:'', answer:0, options:[] };
+
+    let prevScore=score, prevLives=lives, prevArrows=arrowsLeft;
+    function bumpScoreboard(){ uiScore.classList.add('bump'); setTimeout(()=>uiScore.classList.remove('bump'), 160); }
+    function updateScoreboard(){
+      const newStr = `⭐ : ${score}  |  ❤️ : ${lives}  |  🏹 : ${arrowsLeft===Infinity?'∞':arrowsLeft}  |  🏆 : ${Math.max(high, score)}`;
+      uiScore.textContent = newStr;
+      if(score!==prevScore || lives!==prevLives || arrowsLeft!==prevArrows){ bumpScoreboard(); }
+      prevScore = score; prevLives = lives; prevArrows = arrowsLeft;
+    }
+    function setQuestionText(){ uiQuestion.textContent = `Solve: ${currentQ.text}`; }
+
+    // ===== Questions =====
+    function generateQuestion(lvl){
+      const opsByLevel = [ ['+'], ['+','-'], ['+','-','×'], ['+','-','×'], ['+','-','×','÷'] ];
+      const ranges = [5,5,5,10,12];
+      const n = ranges[lvl-1];
+      const ops = opsByLevel[lvl-1];
+      const op = ops[Math.floor(Math.random()*ops.length)];
+      let a = Math.floor(Math.random()*n)+1;
+      let b = Math.floor(Math.random()*n)+1;
+      let ans=0, text='';
+      if(op === '+'){ ans = a+b; text = `${a} + ${b} = ?`; }
+      else if(op === '-'){
+        if(b>a){ [a,b] = [b,a]; }
+        ans = a-b; text = `${a} - ${b} = ?`;
+      } else if(op === '×'){
+        a = Math.floor(Math.random()*Math.min(12, Math.max(6,lvl*4)))+1;
+        b = Math.floor(Math.random()*Math.min(12, Math.max(6,lvl*4)))+1;
+        ans = a*b; text = `${a} × ${b} = ?`;
+      } else if(op === '÷'){
+        b = Math.floor(Math.random()*Math.min(12, Math.max(6,lvl*4)))+1;
+        ans = Math.floor(Math.random()*Math.min(12, Math.max(6,lvl*4)))+1;
+        a = ans * b;
+        text = `${a} ÷ ${b} = ?`;
+      }
+      const opts = new Set([ans]);
+      while(opts.size < 4){
+        const delta = Math.max(1, Math.floor(Math.random()* (lvl<3 ? 5 : 12)));
+        const sign = Math.random()<0.5? -1: 1;
+        opts.add(ans + sign*delta);
+      }
+      const options = Array.from(opts);
+      for(let i=options.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [options[i],options[j]]=[options[j],options[i]]; }
+      return { text, answer: ans, options };
+    }
+
+    // ===== Targets =====
+    function spawnTargets(){
+      world.targets.length = 0;
+      arrowsLeft = arrowsPerLevel[level];
+      const count = 4;
+      const topBound = H()*0.12;
+      const bottomBound = H()*0.72;
+      const leftBound = 0;
+      const rightBound = W();
+
+      for(let i=0;i<count;i++){
+        const r = Math.max(34, Math.min(60, Math.floor(Math.min(W(),H())*0.05)));
+        const y = lerp(topBound+r, bottomBound-r, Math.random());
+        const x = lerp(leftBound+r+220, rightBound-r-10, Math.random());
+        const baseSpeed = 3 + Math.random()*2;
+        const angle = Math.random()*Math.PI*2;
+        const vx = Math.cos(angle)*baseSpeed;
+        const vy = Math.sin(angle)*baseSpeed;
+
+        const swayAmpX = 18 + Math.random()*22;
+        const swayAmpY = 10 + Math.random()*16;
+        const swayFreqX = 0.6 + Math.random()*0.7;
+        const swayFreqY = 0.6 + Math.random()*0.7;
+        const phase = Math.random()*Math.PI*2;
+
+        const color = balloonColors[Math.floor(Math.random()*balloonColors.length)];
+        world.targets.push({
+          x, y, r, vx, vy,
+          value: currentQ.options[i],
+          alive: true,
+          color,
+          swayAmpX, swayAmpY, swayFreqX, swayFreqY, phase
+        });
+      }
+      separateOverlaps(world.targets);
+      roundActive = true;
+    }
+
+    // ===== Arrows (with reflect/ricochet) =====
+    function shootArrow(powerVec){
+      if(!roundActive) return;
+      if(arrowsLeft <= 0) return;
+      arrowsLeft--;
+      const baseX = bow.x(), baseY = bow.y();
+      const speedScale = 3.0 * (1 + level*0.08);
+      const vx = powerVec.x * speedScale;
+      const vy = powerVec.y * speedScale;
+      const len = Math.max(40, Math.min(120, bow.radius()*1.1));
+      world.arrows.push({ x: baseX, y: baseY, vx, vy, len, angle: Math.atan2(vy, vx), alive: true, bounces: 1 });
+      updateScoreboard();
+      safePlay(shootSound);
+      tryStartMusic();
+    }
+
+    function spawnBurst(x,y){
+      for(let i=0;i<12;i++){
+        const a = Math.random()*Math.PI*2;
+        const s = 15 + Math.random()*40;
+        world.particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: 1 });
+      }
+    }
+
+    function startRound(){
+      currentQ = generateQuestion(level);
+      setQuestionText();
+      spawnTargets();
+      roundTime = levelTimers[level];
+      roundStart = performance.now();
+      world.roundCount++;
+    }
+    function nextRound(){ startRound(); }
+
+    function endRoundDueTo(reason){
+      if(!roundActive) return;
+      roundActive = false;
+      if(reason === 'timeout' || reason === 'out_of_arrows') { loseLife(); }
+      nextRound();
+    }
+
+    // ===== Controls =====
+    let pointerId = null;
+    canvas.addEventListener('pointerdown', (e)=>{
+      if(world.state !== 'playing') return; if(pointerId !== null) return; pointerId = e.pointerId;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left; const py = e.clientY - rect.top;
+      if(dist(px,py, bow.x(), bow.y()) < bow.radius()*2.0){
+        bow.pulling = true;
+        bow.pullStart = {x: px, y: py};
+        bow.pullPos = {x: px, y: py};
+        bow._smoothed = {x: px, y: py};
+      }
+      canvas.setPointerCapture(e.pointerId);
+      tryStartMusic();
+    });
+    canvas.addEventListener('pointermove', (e)=>{
+      if(pointerId !== e.pointerId) return;
+      if(!bow.pulling) return;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left; const py = e.clientY - rect.top;
+      bow._smoothed.x = lerp(bow._smoothed.x, px, 0.3);
+      bow._smoothed.y = lerp(bow._smoothed.y, py, 0.3);
+      bow.pullPos = {x: bow._smoothed.x, y: bow._smoothed.y};
+    });
+    function releaseShot(){
+      if(!bow.pulling) return;
+      const dx = bow.pullStart.x - bow.pullPos.x;
+      const dy = bow.pullStart.y - bow.pullPos.y;
+      const maxPull = bow.radius()*1.6;
+      const pullMag = clamp(Math.hypot(dx,dy), 0, maxPull);
+      const nx = dx / (pullMag || 1);
+      const ny = dy / (pullMag || 1);
+      const power = pullMag;
+      shootArrow({ x: nx*power, y: ny*power });
+      bow.pulling = false;
+    }
+    canvas.addEventListener('pointerup', (e)=>{ if(pointerId !== e.pointerId) return; releaseShot(); pointerId=null; });
+    canvas.addEventListener('pointercancel', (e)=>{ if(pointerId !== e.pointerId) return; bow.pulling=false; pointerId=null; });
+
+    // ===== Loop =====
+    let last = performance.now();
+    function loop(now){ const dt = Math.min(32, now - last); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+
+    function update(dt){
+      if(world.state !== 'playing') return;
+
+      const elapsed = performance.now() - roundStart;
+      const t = clamp(1 - (elapsed/roundTime), 0, 1);
+      progressBarEl.style.transform = `scaleY(${t})`;
+      if(t === 0){ endRoundDueTo('timeout'); }
+
+      // === Arrow physics + REFLECT (top/bottom) ===
+      const topBound = H()*0.12, bottomBound = H()*0.72, leftBound = 0, rightBound = W();
+      for(const a of world.arrows){
+        if(!a.alive) continue;
+        a.x += a.vx * (dt/1000);
+        a.y += a.vy * (dt/1000);
+        a.vy += 0.35 * (dt/1000) * (1 + level*0.06);
+        // Ricochet off top/bottom once (reflect)
+        if(a.y < topBound && a.bounces > 0){
+          a.y = topBound + (topBound - a.y);
+          a.vy *= -0.85; // damped bounce
+          a.vx *= 0.98;
+          a.bounces--;
+          playRicochet();
+        } else if(a.y > bottomBound && a.bounces > 0){
+          a.y = bottomBound - (a.y - bottomBound);
+          a.vy *= -0.85;
+          a.vx *= 0.98;
+          a.bounces--;
+          playRicochet();
+        }
+        a.angle = Math.atan2(a.vy, a.vx);
+        if(a.x < -200 || a.x > W()+200 || a.y < -220 || a.y > H()+220){ a.alive=false; }
+      }
+
+      // Balloons motion + bounds
+      const bx = bow.x(), by = bow.y();
+      const noFlyR = 200;
+      for(const tObj of world.targets){
+        if(!tObj.alive) continue;
+        tObj.x += tObj.vx * (dt/1000);
+        tObj.y += tObj.vy * (dt/1000);
+        const time = performance.now()/1000;
+        tObj.x += Math.sin(time * tObj.swayFreqX + tObj.phase) * (tObj.swayAmpX * 0.02);
+        tObj.y += Math.cos(time * tObj.swayFreqY + tObj.phase) * (tObj.swayAmpY * 0.02);
+
+        if(tObj.x - tObj.r < leftBound){ tObj.x = leftBound + tObj.r; tObj.vx *= -1; }
+        if(tObj.x + tObj.r > rightBound){ tObj.x = rightBound - tObj.r; tObj.vx *= -1; }
+        if(tObj.y - tObj.r < topBound){ tObj.y = topBound + tObj.r; tObj.vy *= -1; }
+        if(tObj.y + tObj.r > bottomBound){ tObj.y = bottomBound - tObj.r; tObj.vy *= -1; }
+
+        const d = dist(tObj.x, tObj.y, bx, by);
+        if(d < noFlyR + tObj.r){
+          const nx = (tObj.x - bx) / (d || 1);
+          const ny = (tObj.y - by) / (d || 1);
+          const targetD = noFlyR + tObj.r;
+          tObj.x = bx + nx * targetD;
+          tObj.y = by + ny * targetD;
+          const dot = tObj.vx*nx + tObj.vy*ny;
+          tObj.vx = tObj.vx - 2*dot*nx;
+          tObj.vy = tObj.vy - 2*dot*ny;
+        }
+      }
+      handleBalloonCollisions(world.targets);
+
+      // Arrow -> balloon collisions
+      for(const a of world.arrows){
+        if(!a.alive) continue;
+        const tipX = a.x + Math.cos(a.angle) * a.len;
+        const tipY = a.y + Math.sin(a.angle) * a.len;
+        for(const tObj of world.targets){
+          if(!tObj.alive) continue;
+          if(dist(tipX, tipY, tObj.x, tObj.y) <= tObj.r){
+            a.alive = false;
+            tObj.alive = false;
+            if(tObj.value === currentQ.answer){
+              const timeBonus = Math.floor( (1 - (performance.now()-roundStart)/roundTime) * 10 );
+              score += 10 + clamp(timeBonus,0,10);
+              safePlay(hitSound);
+              spawnBurst(tObj.x,tObj.y);
+              roundActive = false;
+              nextRound();
+            } else {
+              safePlay(missSound);
+              spawnBurst(tObj.x,tObj.y);
+              loseLife();
+            }
+            break;
+          }
+        }
+      }
+
+      // Particles
+      for(const p of world.particles){ p.x += p.vx * (dt/1000); p.y += p.vy * (dt/1000); p.life -= 0.02 * (dt/16.7); }
+      world.arrows = world.arrows.filter(a=>a.alive);
+      world.targets = world.targets.filter(t=>t.alive);
+      world.particles = world.particles.filter(p=>p.life>0);
+
+      if(world.targets.length === 0 && roundActive){ roundActive = false; nextRound(); }
+      if(roundActive && arrowsLeft === 0 && world.arrows.length === 0){ endRoundDueTo('out_of_arrows'); }
+
+      updateScoreboard();
+    }
+
+    function draw(){
+      ctx.clearRect(0,0,canvas.width, canvas.height);
+      drawLevelBackground(level);
+      drawBow();
+      for(const tObj of world.targets){ drawBalloon(tObj); }
+      for(const a of world.arrows){ drawArrow(a); }
+      for(const p of world.particles){ drawParticle(p); }
+    }
+
+    // ===== Bow Rendering =====
+    function drawBow(){
+      const bx = bow.x(), by = bow.y(), r = bow.radius();
+      ctx.save(); ctx.globalAlpha = 0.06; ctx.fillStyle = '#ff0000'; ctx.beginPath(); ctx.arc(bx, by, 200, 0, Math.PI*2); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = '#c08a28'; ctx.beginPath(); ctx.arc(bx, by, r, Math.PI/2, -Math.PI/2, true); ctx.stroke();
+      ctx.lineWidth = 12; ctx.strokeStyle = '#8b5a2b'; ctx.beginPath(); ctx.moveTo(bx, by - 18); ctx.lineTo(bx, by + 18); ctx.stroke();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#eee'; ctx.beginPath();
+      const topY = by - r; const botY = by + r;
+      if(bow.pulling){ ctx.moveTo(bx, topY); ctx.quadraticCurveTo(bow.pullPos.x, bow.pullPos.y, bx, botY); }
+      else { ctx.moveTo(bx, topY); ctx.lineTo(bx, botY); }
+      ctx.stroke();
+      ctx.restore();
+
+      if(bow.pulling){
+        const dx = bow.pullStart.x - bow.pullPos.x;
+        const dy = bow.pullStart.y - bow.pullPos.y;
+        const angle = Math.atan2(dy, dx);
+        const len = Math.max(40, Math.min(120, r*1.1));
+        const powerVec = { x: dx, y: dy };
+        drawTrajectoryDots(powerVec);
+        ctx.save(); ctx.translate(bx, by); ctx.rotate(angle); drawArrowShape(0,0,len); ctx.restore();
+      }
+    }
+
+    function drawTrajectoryDots(powerVec){
+      const dt = 0.016;
+      let x = bow.x(), y = bow.y();
+      let vx = powerVec.x * 1.2 * (1 + level*0.08);
+      let vy = powerVec.y * 1.2 * (1 + level*0.08);
+
+      const topBound = H() * 0.12;
+      const bottomBound = H() * 0.72;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.setLineDash([5,5]);
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+
+      let reflected = false;
+
+      for(let i=0;i<120;i++){
+        x += vx * dt * 60;
+        y += vy * dt * 60;
+        vy += 0.35 * dt * (1 + level*0.06);
+
+        // reflect once
+        if(!reflected && (y < topBound || y > bottomBound)){
+          vy *= -1;
+          reflected = true;
+        }
+
+        ctx.lineTo(x,y);
+
+        if(x>W() || y>H() || y<0) break;
+      }
+
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    function drawArrow(a){ ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.angle); drawArrowShape(0,0,a.len); ctx.restore(); }
+    function drawArrowShape(x,y,len){
+      const shaft = len*0.85; ctx.strokeStyle = '#dcdcdc'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x+shaft, y); ctx.stroke();
+      ctx.fillStyle = '#bbbbbb'; ctx.beginPath(); ctx.moveTo(x+shaft, y); ctx.lineTo(x+len, y-5); ctx.lineTo(x+len, y+5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#6aa9ff'; ctx.beginPath(); ctx.moveTo(x+10, y); ctx.lineTo(x-8, y-6); ctx.lineTo(x-8, y+6); ctx.closePath(); ctx.fill();
+    }
+
+    function drawBalloon(t){
+      ctx.save();
+      const bob = 1 + Math.sin(performance.now()/600 + t.phase)*0.02;
+      const rx = t.r*0.9*bob, ry = t.r*bob;
+
+      const g = ctx.createRadialGradient(t.x - t.r*0.3, t.y - t.r*0.5, t.r*0.2, t.x, t.y, t.r);
+      g.addColorStop(0,'rgba(255,255,255,0.98)'); g.addColorStop(1, hexToRgba(t.color, 0.95));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(t.x, t.y, rx, ry, 0, 0, Math.PI*2); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.2)'; ctx.stroke();
+
+      ctx.fillStyle = hexToRgba(t.color, 0.95);
+      ctx.beginPath(); ctx.moveTo(t.x-6, t.y + ry*0.95); ctx.lineTo(t.x+6, t.y + ry*0.95); ctx.lineTo(t.x,   t.y + ry*1.1); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5; ctx.beginPath();
+      ctx.moveTo(t.x, t.y + ry*1.1);
+      ctx.quadraticCurveTo(t.x + t.r*0.3, t.y + t.r*1.6, t.x + t.r*0.1, t.y + t.r*2.1);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f1530';
+      ctx.font = `bold ${Math.floor(t.r*0.9)}px system-ui`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(t.value, t.x, t.y);
+      ctx.restore();
+    }
+
+    function drawParticle(p){ ctx.save(); ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+
+    // ===== Helpers =====
+    function hexToRgba(hex, a){
+      const c = hex.replace('#','');
+      const bigint = parseInt(c.length===3 ? c.split('').map(ch=>ch+ch).join('') : c, 16);
+      const r = (bigint>>16)&255, g = (bigint>>8)&255, b = bigint&255;
+      return `rgba(${r},${g},${b},${a})`;
+    }
+
+    // ===== Animated Backgrounds =====
+    function drawLevelBackground(lvl){
+      const w = canvas.width, h = canvas.height;
+      const sky = ctx.createLinearGradient(0,0,0,h);
+      if(lvl===1){ sky.addColorStop(0,'#8fd3ff'); sky.addColorStop(1,'#e0f7ff'); }
+      if(lvl===2){ sky.addColorStop(0,'#7ed957'); sky.addColorStop(1,'#daf7d9'); }
+      if(lvl===3){ sky.addColorStop(0,'#ffd27e'); sky.addColorStop(1,'#fff2cf'); }
+      if(lvl===4){ sky.addColorStop(0,'#a4e1ff'); sky.addColorStop(1,'#e5f7ff'); }
+      if(lvl===5){ sky.addColorStop(0,'#0b0f2e'); sky.addColorStop(1,'#1a2755'); }
+      ctx.fillStyle = sky; ctx.fillRect(0,0,w,h);
+
+      if(lvl===1){ drawHills('#58b368','#3a934d'); drawClouds(0.5, 0.9); }
+      else if(lvl===2){ drawHills('#7cc957','#4aa03b'); drawTrees(16); drawClouds(0.6, 1.0); }
+      else if(lvl===3){ drawDunes(); drawSun(); drawClouds(0.4, 0.8); }
+      else if(lvl===4){ drawWaves(); drawClouds(0.7, 1.1); }
+      else if(lvl===5){ drawStars(); drawMoon(); drawHills('#2a2f5a','#1b2146'); parallaxStars(); }
+
+      function drawHills(a,b){
+        const g = ctx.createLinearGradient(0,h*0.6,0,h);
+        g.addColorStop(0,a); g.addColorStop(1,b);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0,h*0.8);
+        for(let x=0;x<=w;x+=40){ const y = h*0.8 + Math.sin(x*0.01 + performance.now()*0.0005)*18; ctx.lineTo(x,y); }
+        ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill();
+      }
+      function drawClouds(speed=0.6, density=1.0){
+        const t = performance.now()*0.02*speed;
+        ctx.fillStyle='rgba(255,255,255,0.9)';
+        const count = Math.floor(6*density);
+        for(let i=0;i<count;i++){
+          const cx = (i*220 + (t)% (w+260))% (w+260) - 130;
+          const cy = 60 + (i%3)*40 + Math.sin((t*0.02+i))*6;
+          blobby(cx,cy,30);
+        }
+        ctx.globalAlpha = 0.55;
+        for(let i=0;i<count;i++){
+          const cx = (i*260 + ((t*0.6))% (w+300))% (w+300) - 150;
+          const cy = 40 + (i%3)*36;
+          blobby(cx,cy,24);
+        }
+        ctx.globalAlpha = 1;
+      }
+      function blobby(x,y,r){ ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.arc(x+r*0.8,y+5,r*0.9,0,Math.PI*2); ctx.arc(x-r*0.8,y+5,r*0.7,0,Math.PI*2); ctx.fill(); }
+      function drawTrees(n){ for(let i=0;i<n;i++){ const x = (i/(n-1))*w; const y = h*0.78 + Math.sin(i)*6; ctx.fillStyle='#5b3b16'; ctx.fillRect(x-4,y,8,28); ctx.fillStyle='#2e7d32'; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-18,y+18); ctx.lineTo(x+18,y+18); ctx.closePath(); ctx.fill(); } }
+      function drawDunes(){
+        const g = ctx.createLinearGradient(0,h*0.6,0,h); g.addColorStop(0,'#f1c27d'); g.addColorStop(1,'#e0a060');
+        ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(0,h*0.78);
+        for(let x=0;x<=w;x+=30){ ctx.lineTo(x, h*0.78 + Math.sin(x*0.02 + performance.now()*0.0006)*14); }
+        ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill();
+      }
+      function drawSun(){
+        const t = (performance.now()/1000 + world.roundCount*0.5) % 10;
+        const x = lerp(60, w-80, t/10);
+        const y = 100 + Math.sin(t/10 * Math.PI*2) * 18;
+        ctx.fillStyle='#ffd54f'; ctx.beginPath(); ctx.arc(x,y,40,0,Math.PI*2); ctx.fill();
+      }
+      function drawWaves(){
+        for(let k=0;k<3;k++){
+          const y0 = h*0.7 + k*22;
+          ctx.fillStyle = `rgba(50,150,255,${0.35 + k*0.15})`;
+          ctx.beginPath(); ctx.moveTo(0,y0);
+          for(let x=0;x<=w;x+=20){ ctx.lineTo(x, y0 + Math.sin(x*0.03 + performance.now()*0.002 + k)*10); }
+          ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill();
+        }
+      }
+      function drawStars(){ ctx.fillStyle='rgba(255,255,255,0.9)'; for(let i=0;i<100;i++){ const x = (i*37 % w); const y = (i*73 % Math.floor(h*0.6)); ctx.fillRect(x, y, 2, 2); } }
+      function parallaxStars(){
+        ctx.save(); ctx.globalAlpha = 0.4;
+        for(let i=0;i<60;i++){
+          const x = (i*61 % w) + (Math.sin(performance.now()*0.0002 + i)*10);
+          const y = (i*41 % Math.floor(h*0.55));
+          ctx.fillRect(x, y, 2, 2);
+        }
+        ctx.restore();
+      }
+      function drawMoon(){
+        const t = (performance.now()/1000 + world.roundCount*0.5) % 10;
+        const x = lerp(80, w-90, t/10);
+        const y = 100 + Math.sin(t/10 * Math.PI*2) * 14;
+        ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(x,y,36,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle= (lvl===5 ? '#1a2755' : '#0b0f2e');
+        ctx.beginPath(); ctx.arc(x+16,y,30,0,Math.PI*2); ctx.fill();
+      }
+    }
+
+    // ===== Collisions =====
+    function handleBalloonCollisions(arr){
+      for(let i=0;i<arr.length;i++){
+        for(let j=i+1;j<arr.length;j++){
+          const a = arr[i], b = arr[j];
+          if(!a.alive || !b.alive) continue;
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const d = Math.hypot(dx,dy), minD = a.r + b.r;
+          if(d>0 && d < minD){
+            const overlap = (minD - d) * 0.5;
+            const nx = dx/d, ny = dy/d;
+            a.x -= nx*overlap; a.y -= ny*overlap;
+            b.x += nx*overlap; b.y += ny*overlap;
+            const avn = a.vx*nx + a.vy*ny;
+            const bvn = b.vx*nx + b.vy*ny;
+            const avt = -a.vx*ny + a.vy*nx;
+            const bvt = -b.vx*ny + b.vy*nx;
+            const avn2 = bvn, bvn2 = avn;
+            a.vx = avn2*nx - avt*ny; a.vy = avn2*ny + avt*nx;
+            b.vx = bvn2*nx - bvt*ny; b.vy = bvn2*ny + bvt*nx;
+          }
+        }
+      }
+    }
+    function separateOverlaps(arr){
+      let changed = true; let safety=0;
+      while(changed && safety<20){
+        changed = false; safety++;
+        for(let i=0;i<arr.length;i++){
+          for(let j=i+1;j<arr.length;j++){
+            const a = arr[i], b = arr[j];
+            const dx=b.x-a.x, dy=b.y-a.y;
+            const d=Math.hypot(dx,dy), minD=a.r+b.r+4;
+            if(d>0 && d < minD){
+              const nx=dx/d, ny=dy/d;
+              const push=(minD-d)/2;
+              a.x -= nx*push; a.y -= ny*push;
+              b.x += nx*push; b.y += ny*push;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+
+    // ===== Lives / Game Over =====
+    function loseLife(){ lives -= 1; updateScoreboard(); if(lives <= 0){ gameOver(); } }
+
+    function qualifiesForLeaderboard(s, board){
+      if(board.length < MAX_LB) return true;
+      const minScore = board[board.length-1]?.score ?? -Infinity;
+      return s > minScore;
+    }
+
+    function addScoreToLeaderboard(name, s){
+      const entry = { name: (name || 'Player').trim().slice(0,24) || 'Player', score: s, at: new Date().toISOString() };
+      fullLeaderboard.push(entry);
+      // sort desc by score, then asc by date
+      fullLeaderboard.sort((a,b)=> b.score - a.score || new Date(a.at) - new Date(b.at));
+      // keep top MAX_LB
+      if(fullLeaderboard.length > MAX_LB) fullLeaderboard.length = MAX_LB;
+      saveFullLeaderboard(fullLeaderboard);
+    }
+
+    // Renders the compact leaderboard (right inside Game Over panel)
+    function renderCompactLeaderboard(){
+      if(!fullLeaderboard.length){ leaderboardEl.innerHTML = ''; return; }
+      const items = fullLeaderboard
+        .map((it, idx)=>{
+          const d = new Date(it.at);
+          const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+          return `<li><b>#${idx+1} — ${escapeHtml(it.name)}</b> — <span>${it.score}</span> <small style="opacity:.75">(${dateStr})</small></li>`;
+        }).join('');
+      leaderboardEl.innerHTML = `<h3>Top 10</h3><ol>${items}</ol>`;
+    }
+
+    function escapeHtml(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])); }
+
+    // Full leaderboard modal
+    function openFullBoard(){
+      renderBoardTable();
+      boardModal.classList.add('show');
+    }
+    function closeFullBoard(){
+      boardModal.classList.remove('show');
+    }
+    function renderBoardTable(){
+      const rows = fullLeaderboard.map((it, i)=>{
+        const d = new Date(it.at);
+        const dateStr = d.toLocaleString();
+        return `<tr><td>#${i+1}</td><td>${escapeHtml(it.name)}</td><td>${it.score}</td><td>${dateStr}</td></tr>`;
+      }).join('') || `<tr><td colspan="4" style="text-align:center; padding:16px;">No scores yet. Play a game!</td></tr>`;
+      boardTableBody.innerHTML = rows;
+    }
+
+    function gameOver(){
+      world.state = 'over';
+      finalScoreEl.textContent = score;
+      if(score > high){ high = score; localStorage.setItem('archery_maths_high', high); }
+      progressBarEl.style.transform = 'scaleY(1)';
+
+      // If qualifies for Top 10, prompt for name first; otherwise show restart
+      if(qualifiesForLeaderboard(score, fullLeaderboard)){
+        showNamePrompt();
+      } else {
+        renderCompactLeaderboard();
+        restartPanel.classList.add('show');
+        pausedOverlay.classList.remove('show');
+      }
+    }
+
+    function showNamePrompt(){
+      playerNameInput.value = localStorage.getItem('archery_maths_last_name') || '';
+      namePrompt.classList.add('show');
+      playerNameInput.focus();
+    }
+    saveNameBtn.addEventListener('click', ()=>{
+      const name = playerNameInput.value.trim() || 'Player';
+      localStorage.setItem('archery_maths_last_name', name);
+      addScoreToLeaderboard(name, score);
+      namePrompt.classList.remove('show');
+      renderCompactLeaderboard();
+      restartPanel.classList.add('show');
+      pausedOverlay.classList.remove('show');
+    });
+    skipNameBtn.addEventListener('click', ()=>{
+      const name = 'Player';
+      addScoreToLeaderboard(name, score);
+      namePrompt.classList.remove('show');
+      renderCompactLeaderboard();
+      restartPanel.classList.add('show');
+      pausedOverlay.classList.remove('show');
+    });
+
+    function resetGame(){
+      score = 0; lives = 5;
+      updateScoreboard();
+      world.arrows.length = 0; world.targets.length = 0; world.particles.length = 0;
+      progressBarEl.style.transform = 'scaleY(1)';
+    }
+
+    // ===== UI Flow =====
+    function showLevels(){ document.getElementById('loadingScreen').style.display = 'none'; levelPanel.classList.add('show'); }
+    function startGame(selected){
+      level = selected;
+      resetGame();
+      levelPanel.classList.remove('show'); restartPanel.classList.remove('show');
+      namePrompt.classList.remove('show');
+      world.state = 'playing';
+      pausedOverlay.classList.remove('show');
+      startRound();
+    }
+    levelPanel.querySelectorAll('button[data-level]').forEach(btn=>{ btn.addEventListener('click', ()=> startGame(+btn.dataset.level)); });
+    document.getElementById('btnRestart').addEventListener('click', ()=>{ restartPanel.classList.remove('show'); startGame(level); });
+    document.getElementById('btnLevels').addEventListener('click', ()=>{ restartPanel.classList.remove('show'); showLevels(); });
+
+    // Open leaderboard from various places
+    document.getElementById('openBoardFromLevels').addEventListener('click', openFullBoard);
+    document.getElementById('openBoardFromOver').addEventListener('click', openFullBoard);
+    viewBoardBtn.addEventListener('click', openFullBoard);
+    document.getElementById('closeBoardBtn').addEventListener('click', closeFullBoard);
+    document.getElementById('resetBoardBtn').addEventListener('click', ()=>{
+      if(confirm('Clear all leaderboard entries on this device?')){
+        fullLeaderboard = [];
+        saveFullLeaderboard(fullLeaderboard);
+        renderBoardTable();
+        renderCompactLeaderboard();
+      }
+    });
+
+    // ===== Loading Screen =====
+    (function initLoading(){
+      const pb = document.getElementById('loadingProgressBar');
+      let progress = 0;
+      const id = setInterval(()=>{
+        progress = Math.min(100, progress + Math.random()*10 + 5);
+        pb.style.width = progress + '%';
+        if(progress >= 100){ clearInterval(id); }
+      }, 160);
+      document.getElementById('startButton').addEventListener('click', ()=>{
+        showLevels(); tryStartMusic();
+      });
+    })();
+
+    // ===== Music toggle =====
+    let musicWanted = (localStorage.getItem('archery_maths_music') ?? '1') === '1';
+    updateMusicToggleUI();
+
+    function tryStartMusic(){ if(!musicWanted) return; if(bgMusic.paused){ bgMusic.volume = 0.45; safePlay(bgMusic); } }
+    function updateMusicToggleUI(){ musicToggle.textContent = musicWanted ? '🔊' : '🔈'; }
+    musicToggle.addEventListener('click', ()=>{
+      musicWanted = !musicWanted;
+      localStorage.setItem('archery_maths_music', musicWanted ? '1' : '0');
+      if(musicWanted){ tryStartMusic(); } else { bgMusic.pause(); }
+      updateMusicToggleUI();
+    });
+    function safePlay(aud){ try{ aud.currentTime = 0; aud.play().catch(()=>{}); }catch{} }
+    function playRicochet(){ ricochetSound.volume = 0.6; safePlay(ricochetSound); }
+
+    // ===== Pause / Resume =====
+    function setPaused(p){
+      if(world.state === 'over' || world.state === 'menu') return;
+      if(p){ world.state = 'paused'; pausedOverlay.classList.add('show'); pauseToggle.textContent='▶️'; }
+      else { world.state = 'playing'; pausedOverlay.classList.remove('show'); pauseToggle.textContent='⏸️'; }
+    }
+    pauseToggle.addEventListener('click', ()=>{ setPaused(world.state !== 'paused'); });
+    window.addEventListener('keydown', (e)=>{ if(e.key.toLowerCase() === 'p'){ setPaused(world.state !== 'paused'); } });
+
+    // ===== Orientation =====
+    function checkOrientation(){
+      const warn = document.getElementById('orientationWarning');
+      const isPortrait = H() > W();
+      warn.style.display = isPortrait ? 'flex' : 'none';
+    }
+    checkOrientation();
+
+    // ===== Start Loop =====
+    requestAnimationFrame(loop);
+
+    // ===== Menu State on Load =====
+    world.state = 'menu';
+    updateScoreboard();
+
+    // Render initial compact leader (for Game Over panel if opened later)
+    renderCompactLeaderboard();
+  })();
+  </script>
+</body>
+</html>
